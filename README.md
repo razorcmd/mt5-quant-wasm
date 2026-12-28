@@ -6,6 +6,7 @@ Browser-based quantitative research workspace using a small Rust core compiled t
 
 - GitHub Codespaces is the primary development environment.
 - Google Colab/Jupyter can be used optionally for historical data exploration.
+- The Codespaces post-create step installs `wasm-pack` and research packages into the remote container's `.venv`.
 - The browser dashboard consumes a WebAssembly module built from `engine-wasm`.
 - MT5 connectivity is intentionally not implemented in this initial scaffold.
 

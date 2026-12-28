@@ -6,7 +6,7 @@
       "version": "3.11"
     }
   },
-  "postCreateCommand": "rustup target add wasm32-unknown-unknown",
+  "postCreateCommand": "rustup target add wasm32-unknown-unknown && cargo install --locked wasm-pack && python3 -m venv .venv && .venv/bin/pip install -r research/requirements.txt",
   "customizations": {
     "vscode": {
       "extensions": [

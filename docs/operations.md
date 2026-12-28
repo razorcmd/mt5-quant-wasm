@@ -15,11 +15,12 @@ Ketika akses Codespaces tersedia, cek billing/kuota akun karena gratis tidak ber
 
 ## 2. Membangun dan memeriksa kalkulator
 
-1. Jalankan `cargo test` dan `cargo clippy` pada `engine-wasm`.
-2. Di Codespaces, pasang target `wasm32-unknown-unknown`, build release, dan salin output `.wasm` sesuai README.
-3. Serve `web-dashboard/` via HTTP pada port forwarded Codespaces; jangan mengandalkan `file://`.
-4. Uji hasil Wasm dengan contoh hitung independen, input invalid/non-finite, dan cek error status UI. Verifikasi ukuran module dan export names sebelum digunakan.
-5. Ingat dashboard sekarang hanya menerima angka asumsi manual. Belum ada CSV importer, data feed, backtest, atau signal.
+1. Post-create Codespaces memasang target `wasm32-unknown-unknown`, `wasm-pack`, dan paket Python dari `research/requirements.txt` dalam `.venv` remote.
+2. Jalankan `cargo test` dan `cargo clippy` pada `engine-wasm`.
+3. Di Codespaces, build release dan salin output `.wasm` sesuai README.
+4. Serve `web-dashboard/` via HTTP pada port forwarded Codespaces; jangan mengandalkan `file://`.
+5. Uji hasil Wasm dengan contoh hitung independen, input invalid/non-finite, dan cek error status UI. Verifikasi ukuran module dan export names sebelum digunakan.
+6. Ingat dashboard sekarang hanya menerima angka asumsi manual. Belum ada CSV importer, data feed, backtest, atau signal.
 
 ## 3. Backtest sebelum menyentuh bridge
 
