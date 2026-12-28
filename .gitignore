@@ -1,0 +1,6 @@
+/engine-wasm/target/
+/research/data/
+/web-dashboard/quant_engine.wasm
+.env
+.env.*
+!.env.example

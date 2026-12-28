@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MT5 Quant Research</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Research calculator · Rust / WebAssembly</p>
+        <h1>Quant metrics</h1>
+        <p>This page evaluates supplied assumptions; it does not predict or guarantee trading results.</p>
+      </header>
+      <section class="notice" role="note">
+        Research only. No broker connection, signals, or order execution. Validate estimates on
+        cost-adjusted out-of-sample data before considering any trading use.
+      </section>
+      <form id="metrics-form">
+        <label>Win probability
+          <input name="winProbability" type="number" min="0" max="1" step="0.01" value="0.5" required>
+        </label>
+        <label>Average win (R)
+          <input name="averageWin" type="number" min="0" step="0.01" value="2" required>
+        </label>
+        <label>Average loss (R)
+          <input name="averageLoss" type="number" min="0" step="0.01" value="1" required>
+        </label>
+        <label>Kelly fraction
+          <input name="kellyFraction" type="number" min="0" max="1" step="0.01" value="0.25" required>
+        </label>
+        <label>Starting equal-risk units
+          <input name="initialUnits" type="number" min="1" step="1" value="10" required>
+        </label>
+        <label>Upper boundary (units)
+          <input name="targetUnits" type="number" min="2" step="1" value="20" required>
+        </label>
+        <button type="submit">Calculate</button>
+      </form>
+      <p id="engine-status" role="status">Loading WebAssembly engine…</p>
+      <section aria-labelledby="results-heading">
+        <h2 id="results-heading">Model outputs</h2>
+        <dl>
+          <dt>Expectancy (R / trade)</dt><dd id="expectancy">—</dd>
+          <dt>Fractional Kelly fraction</dt><dd id="kelly">—</dd>
+          <dt>Equal-unit risk of ruin</dt><dd id="ruin">—</dd>
+        </dl>
+        <p class="footnote">Ruin estimate assumes independent, symmetric one-unit outcomes and constant probability. It is not an account-level forecast.</p>
+      </section>
+    </main>
+    <script src="app.js" defer></script>
+  </body>
+</html>
