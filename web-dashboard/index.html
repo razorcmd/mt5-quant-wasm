@@ -41,6 +41,17 @@
       <p id="engine-status" role="status">Loading WebAssembly engine…</p>
       <section aria-labelledby="results-heading">
         <h2 id="results-heading">Model outputs</h2>
+        <hr style="margin: 24px 0; border: 0; border-top: 1px solid #e2e8f0;">
+<section>
+  <h2>MT5 CSV Analyzer (Kalman 1D + Z-Score)</h2>
+  <p>Upload CSV hasil export Bars dari MetaTrader 5 untuk melihat proyeksi Kalman dan titik deviasi Z-Score.</p>
+  <input type="file" id="csv-file" accept=".csv,.txt">
+  <div style="margin-top: 12px;">
+    <span id="csv-status">Belum ada CSV dimuat.</span>
+  </div>
+  <canvas id="quant-chart" width="800" height="260" style="width: 100%; max-width: 800px; border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 12px;"></canvas>
+  <div id="csv-summary" style="margin-top: 12px; font-family: monospace;"></div>
+</section>
         <dl>
           <dt>Expectancy (R / trade)</dt><dd id="expectancy">—</dd>
           <dt>Fractional Kelly fraction</dt><dd id="kelly">—</dd>
