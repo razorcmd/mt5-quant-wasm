@@ -1,58 +1,91 @@
 //+------------------------------------------------------------------+
 //|                                                    bridge_ea.mq5 |
-//|          MT5 Quant Bridge v2.1 (KEC + Break-Even + Session)      |
+//|        MT5 Quant Bridge v2.2 (KEC + BE Pyramid + Whitelist)      |
 //+------------------------------------------------------------------+
 #property copyright "Arif Bijaksana - MT5 Quant Wasm"
-#property version   "2.10"
+#property version   "2.20"
 #property strict
 
 #include <Trade\Trade.mqh>
 CTrade trade;
 
 //--- Parameter Model Matematika
-input double InpProcessNoise      = 0.01;   // Kalman Q (Process Noise)
-input double InpMeasurementNoise  = 1.00;   // Kalman R (Measurement Noise)
-input int    InpZScorePeriod      = 50;     // Window hitung Mean & StdDev Z-Score
-input int    InpATRPeriod         = 14;     // Period ATR untuk Stop Loss dinamis
-input double InpSLMultiplier      = 2.0;    // Stop Loss = ATR * Multiplier
-input double InpTPMultiplier      = 3.0;    // Take Profit = ATR * Multiplier
+input double InpProcessNoise      = 0.01;          // Kalman Q (Process Noise)
+input double InpMeasurementNoise  = 1.00;          // Kalman R (Measurement Noise)
+input int    InpZScorePeriod      = 50;            // Window hitung Mean & StdDev Z-Score
+input int    InpATRPeriod         = 14;            // Period ATR untuk Stop Loss dinamis
+input double InpSLMultiplier      = 2.0;           // Stop Loss = ATR * Multiplier
+input double InpTPMultiplier      = 3.0;           // Take Profit = ATR * Multiplier
 
 //--- Parameter KEC (Kalman-Efficiency Composite)
-input int    InpERPeriod          = 20;     // Period Efficiency Ratio (ER)
-input double InpMinER             = 0.20;   // Minimal ER (di bawah ini = sideways, skip)
-input double InpKECThreshold      = 0.02;   // Ambang skor komposit KEC untuk entry
-input double InpZMax              = 2.50;   // Batas Z-Score maksimal (cegah kejar pucuk)
+input int    InpERPeriod          = 20;            // Period Efficiency Ratio (ER)
+input double InpMinER             = 0.20;          // Minimal ER (di bawah ini = sideways, skip)
+input double InpKECThreshold      = 0.02;          // Ambang skor komposit KEC untuk entry
+input double InpZMax              = 2.50;          // Batas Z-Score maksimal (cegah kejar pucuk)
 
-//--- Fitur Baru v2.1: Break-Even Otomatis
-input bool   InpUseBreakEven      = true;   // Aktifkan Break-Even otomatis
-input double InpBETriggerATR      = 1.5;    // Geser SL saat profit >= ATR * nilai ini
-input double InpBEOffsetATR       = 0.1;    // Buffer profit tipis di atas/bawah harga entry
+//--- Break-Even Otomatis
+input bool   InpUseBreakEven      = true;          // Aktifkan Break-Even otomatis
+input double InpBETriggerATR      = 1.5;           // Geser SL saat profit >= ATR * nilai ini
+input double InpBEOffsetATR       = 0.1;           // Buffer profit tipis di atas/bawah entry
 
-//--- Fitur Baru v2.1: Filter Jam Trading (Waktu Server MT5)
-input bool   InpUseSessionFilter  = true;   // Aktifkan blokir jam berdarah
-input int    InpBlockStartHour    = 13;     // Jam mulai blokir entry (inklusif)
-input int    InpBlockEndHour      = 19;     // Jam selesai blokir entry (inklusif)
+//--- Fitur Baru v2.2: Pyramiding (Break-Even Scale-In)
+input bool   InpUsePyramiding     = true;          // Tambah layer hanya saat posisi lama sudah BE
+input int    InpMaxPyramidOrders  = 3;             // Maks total posisi terbuka bersamaan
+input double InpPyramidRiskFactor = 0.75;          // Pengali risiko per layer berikutnya
+input double InpPyramidStepATR    = 1.0;           // Jarak minimal dari entry terakhir (x ATR)
+
+//--- Fitur Baru v2.2: Whitelist Jam Trading (Waktu Server MT5)
+input bool   InpUseHourWhitelist  = true;          // Aktifkan whitelist jam terbaik saja
+input string InpAllowedHours      = "0,5,6,22,23"; // Jam yang diizinkan (pisahkan koma)
 
 //--- Parameter Risiko (Fractional Kelly / Max Risk Cap)
-input double InpWinProbEst        = 0.50;   // Estimasi probabilitas menang
-input double InpKellyFraction     = 0.25;   // Quarter-Kelly (0.25)
-input double InpMaxRiskPercent    = 1.0;    // Batas maksimal risiko per trade (%)
-input bool   InpAllowMinLotBypass = false;  // FALSE = batal entry jika lot < min_lot
+input double InpWinProbEst        = 0.50;          // Estimasi probabilitas menang
+input double InpKellyFraction     = 0.25;          // Quarter-Kelly (0.25)
+input double InpMaxRiskPercent    = 1.0;           // Batas maksimal risiko layer 1 (%)
+input bool   InpAllowMinLotBypass = false;         // FALSE = batal entry jika lot < min_lot
 input ulong  InpMagicNumber       = 20261229;
-input int    InpSlippage          = 30;     // Max deviasi slippage (points)
+input int    InpSlippage          = 30;            // Max deviasi slippage (points)
 
-//--- State Internal Kalman 1D
-double   g_kalman_est   = 0.0;
-double   g_kalman_prev  = 0.0;
-double   g_kalman_cov   = 1.0;
-bool     g_initialized  = false;
-datetime g_last_bar     = 0;
-int      g_atr_handle   = INVALID_HANDLE;
+//--- State Internal
+double   g_kalman_est       = 0.0;
+double   g_kalman_prev      = 0.0;
+double   g_kalman_cov       = 1.0;
+bool     g_initialized      = false;
+datetime g_last_bar         = 0;
+int      g_atr_handle       = INVALID_HANDLE;
+bool     g_hour_allowed[24];
+
+void ParseAllowedHours()
+{
+   ArrayInitialize(g_hour_allowed, false);
+   if(!InpUseHourWhitelist)
+   {
+      ArrayInitialize(g_hour_allowed, true);
+      return;
+   }
+
+   string parts[];
+   int count = StringSplit(InpAllowedHours, ',', parts);
+   for(int i = 0; i < count; i++)
+   {
+      string trimmed = parts[i];
+      StringTrimLeft(trimmed);
+      StringTrimRight(trimmed);
+      if(StringLen(trimmed) == 0) continue;
+
+      ushort first_char = StringGetCharacter(trimmed, 0);
+      if(first_char < '0' || first_char > '9') continue;
+
+      int h = (int)StringToInteger(trimmed);
+      if(h >= 0 && h <= 23) g_hour_allowed[h] = true;
+   }
+}
 
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagicNumber);
    trade.SetDeviationInPoints(InpSlippage);
+   ParseAllowedHours();
 
    g_atr_handle = iATR(_Symbol, _Period, InpATRPeriod);
    if(g_atr_handle == INVALID_HANDLE) return(INIT_FAILED);
@@ -131,26 +164,18 @@ double CalcEfficiencyRatio(int period)
 
 bool IsAllowedTradingHour()
 {
-   if(!InpUseSessionFilter) return true;
+   if(!InpUseHourWhitelist) return true;
    MqlDateTime dt;
    TimeToStruct(TimeCurrent(), dt);
-   if(InpBlockStartHour <= InpBlockEndHour)
-   {
-      if(dt.hour >= InpBlockStartHour && dt.hour <= InpBlockEndHour)
-         return false;
-   }
-   else
-   {
-      if(dt.hour >= InpBlockStartHour || dt.hour <= InpBlockEndHour)
-         return false;
-   }
-   return true;
+   if(dt.hour < 0 || dt.hour > 23) return false;
+   return g_hour_allowed[dt.hour];
 }
 
 void ManageBreakEven(double atr)
 {
    if(!InpUseBreakEven || atr <= 0.0) return;
-   int digits      = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   int    digits   = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   double min_stop = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
    double trigger  = atr * InpBETriggerATR;
    double offset   = atr * InpBEOffsetATR;
    double bid      = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -173,7 +198,7 @@ void ManageBreakEven(double atr)
          if(bid - open_price >= trigger)
          {
             double new_sl = NormalizeDouble(open_price + offset, digits);
-            if(new_sl > current_sl + _Point)
+            if(new_sl > current_sl + _Point && bid - new_sl > min_stop && (current_tp == 0.0 || new_sl < current_tp))
                trade.PositionModify(ticket, new_sl, current_tp);
          }
       }
@@ -182,21 +207,70 @@ void ManageBreakEven(double atr)
          if(open_price - ask >= trigger)
          {
             double new_sl = NormalizeDouble(open_price - offset, digits);
-            if(current_sl == 0.0 || new_sl < current_sl - _Point)
+            if((current_sl == 0.0 || new_sl < current_sl - _Point) && new_sl - ask > min_stop && (current_tp == 0.0 || new_sl > current_tp))
                trade.PositionModify(ticket, new_sl, current_tp);
          }
       }
    }
 }
 
-double CalcLotSize(double sl_distance_price)
+bool GetPyramidState(int &out_count, int &out_dir, double &out_anchor_price)
+{
+   out_count        = 0;
+   out_dir          = 0;   // 0 = kosong, 1 = BUY, -1 = SELL
+   out_anchor_price = 0.0;
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(!PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != (long)InpMagicNumber) continue;
+
+      long   type       = PositionGetInteger(POSITION_TYPE);
+      double open_price = PositionGetDouble(POSITION_PRICE_OPEN);
+      double current_sl = PositionGetDouble(POSITION_SL);
+
+      int pos_dir = 0;
+      if(type == POSITION_TYPE_BUY)
+      {
+         pos_dir = 1;
+         if(current_sl < open_price - (_Point * 0.5)) return false;
+         if(out_count == 0 || open_price > out_anchor_price)
+            out_anchor_price = open_price;
+      }
+      else if(type == POSITION_TYPE_SELL)
+      {
+         pos_dir = -1;
+         if(current_sl <= 0.0 || current_sl > open_price + (_Point * 0.5)) return false;
+         if(out_count == 0 || open_price < out_anchor_price)
+            out_anchor_price = open_price;
+      }
+      else
+      {
+         return false;
+      }
+
+      if(out_dir == 0) out_dir = pos_dir;
+      else if(out_dir != pos_dir) return false;
+
+      out_count++;
+   }
+
+   if(out_count == 0) return true;
+   if(!InpUsePyramiding) return false;
+   if(out_count >= InpMaxPyramidOrders) return false;
+   return true;
+}
+
+double CalcLotSize(double sl_distance_price, double risk_scale = 1.0)
 {
    double balance      = AccountInfoDouble(ACCOUNT_BALANCE);
    double payoff_ratio = InpTPMultiplier / InpSLMultiplier;
    double raw_edge     = InpWinProbEst - (1.0 - InpWinProbEst) / payoff_ratio;
    double kelly_pct    = MathMax(0.0, raw_edge) * InpKellyFraction * 100.0;
 
-   double risk_pct = MathMin(kelly_pct, InpMaxRiskPercent);
+   double risk_pct = MathMin(kelly_pct, InpMaxRiskPercent) * risk_scale;
    if(risk_pct <= 0.0) return 0.0;
 
    double risk_money = balance * (risk_pct / 100.0);
@@ -210,6 +284,7 @@ double CalcLotSize(double sl_distance_price)
    double min_lot  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double max_lot  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
    double lot_step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(lot_step <= 0.0) return 0.0;
 
    if(lot_raw < min_lot)
    {
@@ -219,31 +294,19 @@ double CalcLotSize(double sl_distance_price)
 
    double lots = MathFloor(lot_raw / lot_step) * lot_step;
    if(lots > max_lot) lots = max_lot;
-   return lots;
-}
 
-bool HasOpenPosition()
-{
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = PositionGetTicket(i);
-      if(PositionSelectByTicket(ticket))
-      {
-         if(PositionGetString(POSITION_SYMBOL) == _Symbol &&
-            PositionGetInteger(POSITION_MAGIC) == (long)InpMagicNumber)
-            return true;
-      }
-   }
-   return false;
+   int lot_digits = (lot_step >= 1.0) ? 0 : (int)MathRound(-MathLog10(lot_step));
+   if(lot_digits < 0) lot_digits = 0;
+   return NormalizeDouble(lots, lot_digits);
 }
 
 void OnTick()
 {
-   // Pantau Break-Even setiap tick agar cepat mengamankan profit
    double atr_live[];
    if(CopyBuffer(g_atr_handle, 0, 1, 1, atr_live) == 1 && atr_live[0] > 0.0)
       ManageBreakEven(atr_live[0]);
-      datetime current_bar = iTime(_Symbol, _Period, 0);
+
+   datetime current_bar = iTime(_Symbol, _Period, 0);
    if(current_bar == g_last_bar) return;
    g_last_bar = current_bar;
 
@@ -254,8 +317,11 @@ void OnTick()
    double kalman_val   = KalmanUpdate(last_close);
    double kalman_slope = kalman_val - g_kalman_prev;
 
-   if(HasOpenPosition()) return;
-   if(!IsAllowedTradingHour()) return; // Blokir entry baru di jam merah
+   int    pos_count    = 0;
+   int    pos_dir      = 0;
+   double anchor_price = 0.0;
+   if(!GetPyramidState(pos_count, pos_dir, anchor_price)) return;
+   if(!IsAllowedTradingHour()) return;
 
    double z = 0.0;
    if(!CalcZScore(last_close, z)) return;
@@ -263,9 +329,10 @@ void OnTick()
    double atr = (ArraySize(atr_live) == 1) ? atr_live[0] : 0.0;
    if(atr <= 0.0) return;
 
-   double sl_dist = atr * InpSLMultiplier;
-   double tp_dist = atr * InpTPMultiplier;
-   double lots    = CalcLotSize(sl_dist);
+   double sl_dist    = atr * InpSLMultiplier;
+   double tp_dist    = atr * InpTPMultiplier;
+   double risk_scale = (pos_count == 0) ? 1.0 : MathPow(InpPyramidRiskFactor, pos_count);
+   double lots       = CalcLotSize(sl_dist, risk_scale);
    if(lots <= 0.0) return;
 
    double er = CalcEfficiencyRatio(InpERPeriod);
@@ -275,23 +342,26 @@ void OnTick()
    double z_clamped = MathMin(MathAbs(z), InpZMax);
    double kec_score = er * velocity * (1.0 - (z_clamped / InpZMax));
 
-   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   int    digits   = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   double ask      = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double bid      = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double min_step = atr * InpPyramidStepATR;
+   string tag      = "KEC v2.2 L" + IntegerToString(pos_count + 1);
 
-   // BUY: Momentum bersih naik & harga belum overextended di pucuk
-   if(kec_score >= InpKECThreshold && last_close > kalman_val)
+   bool allow_buy  = (pos_dir == 0) || (pos_dir == 1 && (ask - anchor_price >= min_step));
+   bool allow_sell = (pos_dir == 0) || (pos_dir == -1 && (anchor_price - bid >= min_step));
+
+   if(allow_buy && kec_score >= InpKECThreshold && last_close > kalman_val)
    {
-      double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-      double sl  = NormalizeDouble(ask - sl_dist, digits);
-      double tp  = NormalizeDouble(ask + tp_dist, digits);
-      trade.Buy(lots, _Symbol, ask, sl, tp, "KEC v2.1 BUY=" + DoubleToString(kec_score, 2));
+      double sl = NormalizeDouble(ask - sl_dist, digits);
+      double tp = NormalizeDouble(ask + tp_dist, digits);
+      trade.Buy(lots, _Symbol, ask, sl, tp, tag + " BUY=" + DoubleToString(kec_score, 2));
    }
-   // SELL: Momentum bersih turun & harga belum overextended di dasar
-   else if(kec_score <= -InpKECThreshold && last_close < kalman_val)
+   else if(allow_sell && kec_score <= -InpKECThreshold && last_close < kalman_val)
    {
-      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      double sl  = NormalizeDouble(bid + sl_dist, digits);
-      double tp  = NormalizeDouble(bid - tp_dist, digits);
-      trade.Sell(lots, _Symbol, bid, sl, tp, "KEC v2.1 SELL=" + DoubleToString(kec_score, 2));
+      double sl = NormalizeDouble(bid + sl_dist, digits);
+      double tp = NormalizeDouble(bid - tp_dist, digits);
+      trade.Sell(lots, _Symbol, bid, sl, tp, tag + " SELL=" + DoubleToString(kec_score, 2));
    }
 }
 //+------------------------------------------------------------------+
