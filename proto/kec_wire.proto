@@ -1,0 +1,48 @@
+syntax = "proto3";
+package kec;
+
+message TickMsg {
+  double bid    = 1;
+  double ask    = 2;
+  uint64 ts_ms  = 3;
+  string symbol = 4;
+  double equity = 5;
+}
+
+message SignalMsg {
+  uint32 action       = 1;  // 0=HOLD, 1=BUY, 2=SELL
+  double score        = 2;
+  double er           = 3;
+  double v_norm       = 4;
+  double z_score      = 5;
+  double nis          = 6;
+  double atr          = 7;
+  double sl_dist      = 8;
+  double tp_dist      = 9;
+  double b_eff        = 10;
+  uint32 warmup_done  = 11; // 0=belum, 1=siap
+  uint32 bucket_count = 12;
+  uint32 reason_code  = 13; // 0=OK, 1=WARMUP, 2=SPREAD, 3=NIS, 4=ER, 5=SCORE
+}
+
+message BucketRecord {
+  double high     = 1;
+  double low      = 2;
+  double close    = 3;
+  double spread   = 4;
+  double nis      = 5;
+  double dt_ratio = 6;
+  uint64 ts_ms    = 7;
+}
+
+message ColabCalibration {
+  double q_pos       = 1;
+  double q_vel       = 2;
+  double r_mult      = 3;
+  double er_min      = 4;
+  double score_min   = 5;
+  double max_nis     = 6;
+  double sl_atr_mult = 7;
+  double rr_target   = 8;
+  uint32 epoch       = 9;
+}
